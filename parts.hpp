@@ -58,21 +58,25 @@ namespace advanced
             {
                 for (const auto& part : group)
                 {
-                    if ((part.id.gender == preferredGender || part.id.type == 0) != matchingGender)
+                    if (part.id.type == 0 || (part.id.gender == preferredGender) != matchingGender)
                         continue;
                     auto pending = std::span(result.ids).first(result.count);
                     if (std::ranges::find(stock, part.id) != stock.end() ||
                         std::ranges::find(pending, part.id) != pending.end())
                         continue;
-                    // The intentional no-mesh entries from the table do
-                    // not need a registered asset. Other IDs do.
-                    if (part.id.type == 0 || available(part.id))
+                    if (available(part.id))
                         result.ids[result.count++] = part.id;
                     else
                         ++result.missing;
                 }
             }
         }
+        // The game filters the combined catalogue into Hair and Face.
+        // Add both no-mesh choices after every asset-backed part.
+        for (auto group : {std::span<const Part>(hair_type), std::span<const Part>(face_type)})
+            for (const auto& part : group)
+                if (part.id.type == 0 && std::ranges::find(stock, part.id) == stock.end())
+                    result.ids[result.count++] = part.id;
         return result;
     }
 

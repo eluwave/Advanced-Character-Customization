@@ -5,8 +5,8 @@ Expand body sliders and unlock hidden hairstyles and faces for your player or Ar
 ## Features
 
 - The game's body sliders use **−50 to +50** instead of **−10 to +10**. The original points still have their original proportions.
-- The native Hair and Face lists keep their stock entries and append hidden v1.1 table options, including NPC variants and Hairless/Faceless. IDs that require an asset but aren't registered in the current game catalog are skipped. Added entries use the table's English names.
-- **Character Size (%)** applies −50% to +50% to the character's overall scale using the game's native figure generator. Zero leaves the default scale unchanged.
+- The native Hair and Face lists keep their stock entries and append hidden v1.1 table options, including NPC variants. Hairless and Faceless are last in their respective lists. IDs that require an asset but aren't registered in the current game catalog are skipped.
+- **Character Size**, at the top of the body page, adjusts overall scale from −50% to +50%. Zero leaves the default scale unchanged.
 
 ## Install and use
 

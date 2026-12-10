@@ -109,6 +109,9 @@ int wmain(int argc, wchar_t** argv)
     assert(std::ranges::find(appended, stock[1]) == appended.end());
     assert(std::ranges::any_of(appended, [](PartId id) { return id.category == 0 && id.type == 0; }));
     assert(std::ranges::any_of(appended, [](PartId id) { return id.category == 1 && id.type == 0; }));
+    assert(appended[appended.size() - 2].category == 0 && appended[appended.size() - 2].type == 0);
+    assert(appended.back().category == 1 && appended.back().type == 0);
+    assert(std::ranges::none_of(appended.first(appended.size() - 2), [](PartId id) { return id.type == 0; }));
     for (std::size_t i = 0; i < appended.size(); ++i)
         assert(std::ranges::find(appended.first(i), appended[i]) == appended.first(i).end());
     if (argc == 2)

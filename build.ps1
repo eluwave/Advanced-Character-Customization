@@ -110,6 +110,6 @@ New-Item -ItemType File -Force -Path (Join-Path $package 'enabled.txt') | Out-Nu
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README.md') -Destination $package
 Copy-Item -LiteralPath (Join-Path $imgui 'LICENSE.txt') -Destination (Join-Path $package 'ImGui-LICENSE.txt')
 Copy-Item -LiteralPath (Join-Path $source 'LICENSE') -Destination (Join-Path $package 'UE4SS-LICENSE.txt')
-$zip = Join-Path $dist 'AdvancedCustomization-0.3.0.zip'
+$zip = Join-Path $dist 'AdvancedCustomization-0.3.1.zip'
 Compress-Archive -Path $package -DestinationPath $zip -Force
 Write-Output $zip

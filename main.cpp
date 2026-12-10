@@ -138,8 +138,12 @@ namespace advanced
                 items.data = static_cast<unsigned char*>(expanded);
                 items.capacity = capacity;
             }
-            auto* item = items.data + ItemSize * items.count;
-            native<void* (*)(void*, const void*)>(CopyAppearanceItem)(item, items.data + ItemSize * prototype);
+            // Relocate the existing rows, including their owned UE values.
+            // The first slot is now uninitialized; deep-copy the prototype
+            // from its new index.
+            auto* item = items.data;
+            std::memmove(item + ItemSize, item, ItemSize * items.count);
+            native<void* (*)(void*, const void*)>(CopyAppearanceItem)(item, item + ItemSize * (prototype + 1));
             field<std::uint64_t>(item, 0) = sizeUid;
             field<float>(item, ItemMin) = SliderMin;
             field<float>(item, ItemMax) = SliderMax;
@@ -166,12 +170,12 @@ namespace advanced
             const auto& items = field<AppearanceItems>(page, 0x58);
             if (!items.data || items.count < 1 || items.count > 256 || items.count > items.capacity)
                 return;
-            auto* item = items.data + ItemSize * (items.count - 1);
+            auto* item = items.data;
             if (isSizeRow(item))
             {
                 alignas(8) unsigned char old[ItemSize]{};
                 std::memcpy(old + DisplayName, item + DisplayName, NativeTextSize);
-                constexpr wchar_t label[] = L"Character Size (%)";
+                constexpr wchar_t label[] = L"Character Size";
                 const StringView text{label, std::size(label), std::size(label)};
                 native<void* (*)(void*, const StringView*)>(MakeLiteralText)(item + DisplayName, &text);
                 native<void (*)(void*)>(DestroyAppearanceItem)(old);
@@ -217,7 +221,7 @@ namespace advanced
             AdvancedCustomization()
             {
                 ModName = STR("AdvancedCustomization");
-                ModVersion = STR("0.3.0");
+                ModVersion = STR("0.3.1");
                 ModAuthors = STR("eluwave (original table)");
                 ModDescription = STR("Expanded body sliders and hidden face/hair parts in Fatal Bullet's native appearance menu.");
             }
@@ -234,7 +238,7 @@ namespace advanced
                 const bool parts = partHooks.install(partSites(&buildAppearance, &partText));
                 const bool size = sliders && sizeHooks.install(sizeSites(&buildPage, &originalPageBuilder));
                 RC::Output::send<RC::LogLevel::Normal>(
-                    STR("[AdvancedCustomization] 0.3.0 ready. Native sliders and figure load: {}; native face/hair choices: {}; size slider: {}.\n"),
+                    STR("[AdvancedCustomization] 0.3.1 ready. Native sliders and figure load: {}; native face/hair choices: {}; size slider: {}.\n"),
                     sliders, parts, size);
             }
 
