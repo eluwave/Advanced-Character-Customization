@@ -20,5 +20,5 @@ The script runs the slider and catalog tests and writes the install ZIP to `dist
 ## Credits
 
 - **eluwave** — [original customization table](https://www.nexusmods.com/saofatalbullet/mods/57) and in-game feedback.
-- **T3 Code** — C++ port and build script.
+- **Sol 6.2** — C++ port and build script.
 - **UE4SS Team** — UE4SS.
