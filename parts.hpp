@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <iterator>
 #include <span>
+#include <cstring>
+#include <string_view>
 
 namespace advanced
 {
@@ -27,7 +29,8 @@ namespace advanced
     struct Part
     {
         PartId id;
-        const char* label;
+        std::size_t mesh;
+        const char* label[2];
     };
 #include "catalog.inc"
     inline constexpr std::size_t PartCount = std::size(face_type) + std::size(hair_type);
@@ -46,12 +49,24 @@ namespace advanced
         std::size_t count{}, missing{};
     };
 
+    inline const Part* findPart(PartId id)
+    {
+        const std::span<const Part> group = id.category == 0 ? std::span<const Part>(hair_type) : std::span<const Part>(face_type);
+        const auto it = std::ranges::find(group, id, &Part::id);
+        return it == group.end() ? nullptr : &*it;
+    }
+
     // The game puts the global array index into each visible choice. Only
     // append: inserting, removing or reordering stock IDs breaks selection.
     template <class IsAvailable>
     PendingParts collectParts(std::span<const PartId> stock, std::uint8_t preferredGender, IsAvailable available)
     {
         PendingParts result;
+        std::array<const Part*, PartCount> selected{};
+        std::array<bool, PartCount> seen{};
+        for (auto id : stock)
+            if (const auto* part = findPart(id))
+                seen[part->mesh] = true;
         for (bool matchingGender : {true, false})
         {
             for (auto group : {std::span<const Part>(hair_type), std::span<const Part>(face_type)})
@@ -60,17 +75,33 @@ namespace advanced
                 {
                     if (part.id.type == 0 || (part.id.gender == preferredGender) != matchingGender)
                         continue;
-                    auto pending = std::span(result.ids).first(result.count);
-                    if (std::ranges::find(stock, part.id) != stock.end() ||
-                        std::ranges::find(pending, part.id) != pending.end())
+                    if (seen[part.mesh])
                         continue;
                     if (available(part.id))
-                        result.ids[result.count++] = part.id;
+                    {
+                        seen[part.mesh] = true;
+                        selected[result.count++] = &part;
+                    }
                     else
                         ++result.missing;
                 }
             }
         }
+        // Sort only the additions, after choosing the preferred ID for each mesh.
+        auto additions = std::span(selected).first(result.count);
+        std::ranges::sort(additions, [preferredGender](const Part* a, const Part* b) {
+            if (a->id.category != b->id.category)
+                return a->id.category < b->id.category;
+            const std::string_view x = a->label[preferredGender], y = b->label[preferredGender];
+            const auto prefix = a->id.category == 0 ? "Hairstyle " : "Face ";
+            if (x.starts_with(prefix) != y.starts_with(prefix))
+                return x.starts_with(prefix);
+            // Numbered labels have a fixed prefix and no leading zeros.
+            if (x.starts_with(prefix) && x.size() != y.size())
+                return x.size() < y.size();
+            return _stricmp(x.data(), y.data()) < 0;
+        });
+        std::ranges::transform(additions, result.ids.begin(), &Part::id);
         // The game filters the combined catalogue into Hair and Face.
         // Add both no-mesh choices after every asset-backed part.
         for (auto group : {std::span<const Part>(hair_type), std::span<const Part>(face_type)})
@@ -78,13 +109,6 @@ namespace advanced
                 if (part.id.type == 0 && std::ranges::find(stock, part.id) == stock.end())
                     result.ids[result.count++] = part.id;
         return result;
-    }
-
-    inline const Part* findPart(PartId id)
-    {
-        const std::span<const Part> group = id.category == 0 ? std::span<const Part>(hair_type) : std::span<const Part>(face_type);
-        const auto it = std::ranges::find(group, id, &Part::id);
-        return it == group.end() ? nullptr : &*it;
     }
 
     template <class Build, class Text>

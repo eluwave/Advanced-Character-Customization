@@ -58,8 +58,51 @@ namespace advanced
             destination[i] = restoreValue(saved->values[i], i);
     }
 
+    enum PreviewIndex : std::size_t {
+        Calf, ChestHeight, Separation, Feet, Forearm, PreviewCount
+    };
+    // The FName overload called by the native figure generator takes ANSICHAR,
+    // unlike the FText display function, which takes wide characters.
+    inline std::uint64_t gameName(const char* text, int findOrAdd)
+    {
+        std::uint64_t id{};
+        native<void* (*)(void*, const char*, int)>(0x10545d0)(&id, text, findOrAdd);
+        return id;
+    }
+
+    inline constexpr const char* PreviewNames[]{
+        "ACC_Calf", "ACC_ChestHeight", "ACC_Separation", "ACC_Feet", "ACC_Forearm"
+    };
+    static_assert(std::size(PreviewNames) == PreviewCount);
+
+    inline constexpr const wchar_t* PreviewLabels[]{
+        L"Calf Thickness", L"Chest Height", L"Chest Separation", L"Foot Size", L"Forearm Thickness"
+    };
+    static_assert(std::size(PreviewLabels) == PreviewCount);
+    using PreviewValues = std::array<float, PreviewCount>;
+    struct PreviewFrame { const float* figure{}; PreviewValues values{}; unsigned seen{}; };
+    inline thread_local PreviewFrame preview;
+    inline std::array<std::uint64_t, PreviewCount> previewUids{};
+    inline bool distinctPreviewNames(std::uint64_t sizeName)
+    {
+        for (std::size_t i=0; i<previewUids.size(); ++i)
+        {
+            if (!previewUids[i] || previewUids[i] == sizeName) return false;
+            for (std::size_t j=0; j<i; ++j)
+                if (previewUids[i] == previewUids[j]) return false;
+        }
+        return true;
+    }
+    inline constexpr std::uint8_t PreviewBase = 64;
+    inline bool previewGroup(std::uint8_t group)
+    {
+        return group >= PreviewBase && group < PreviewBase + PreviewCount;
+    }
+
     inline float loadCurrent(const float* figure, std::uint8_t group, void* item)
     {
+        if (previewGroup(group))
+            return std::clamp(field<float>(item, 0x3c) / 100.f + .5f, 0.f, 1.f);
         const float stored = native<GetFigure>(CurrentGetter)(figure, group);
         if (group == CharacterSizeGroup && isExpanded(item))
             return sizeFraction(stored);
@@ -78,6 +121,7 @@ namespace advanced
 
     inline float loadDefault(const float* figure, std::uint8_t group, void* item)
     {
+        if (previewGroup(group)) return .5f;
         const float stored = native<GetFigure>(DefaultGetter)(figure, group);
         if (group == CharacterSizeGroup && isExpanded(item))
             return sizeFraction(stored);
@@ -87,6 +131,14 @@ namespace advanced
 
     inline void storeFigure(float* figure, std::uint8_t group, float fraction, void* item)
     {
+        if (previewGroup(group))
+        {
+            if (preview.figure != figure) preview = {figure};
+            preview.seen |= 1u << (group - PreviewBase);
+            preview.values[group - PreviewBase] = std::isfinite(fraction)
+                ? std::clamp(2.f*fraction-1.f, -1.f, 1.f) : 0.f;
+            return;
+        }
         if (group == CharacterSizeGroup && isExpanded(item))
             figure[group] = encodeSize(fraction);
         else if (group < CharacterSizeGroup && isExpanded(item))
@@ -104,6 +156,8 @@ namespace advanced
         std::uintptr_t target;
         void** resume{};
         std::size_t replay{};
+        int immediateOffset{-1};
+        unsigned char immediateValue{};
     };
 
     // Native item decoder has the current item in RDI. The figure recompute
@@ -200,6 +254,21 @@ namespace advanced
             for (std::size_t i = 0; i != sites.size(); ++i)
             {
                 const auto& site = sites[i];
+                auto& edit = edits[i];
+                if (site.immediateOffset >= 0)
+                {
+                    if (site.immediateOffset >= static_cast<int>(site.original.size()))
+                    {
+                        remove();
+                        return false;
+                    }
+                    const DWORD address = site.call + site.immediateOffset;
+                    edit.word = image + (address & ~DWORD{7});
+                    std::memcpy(&edit.original, edit.word, 8);
+                    edit.replacement = edit.original;
+                    reinterpret_cast<unsigned char*>(&edit.replacement)[address & 7] = site.immediateValue;
+                    continue;
+                }
                 auto* stub = relay + i * 64;
                 std::memcpy(stub, site.argument.data(), site.argument.size());
                 const unsigned char absoluteJump[]{0xff, 0x25, 0, 0, 0, 0};
@@ -208,7 +277,6 @@ namespace advanced
                 const auto diff = reinterpret_cast<std::intptr_t>(stub) -
                                   reinterpret_cast<std::intptr_t>(image + site.call + 5);
                 const auto rel32 = static_cast<std::int32_t>(diff);
-                auto& edit = edits[i];
                 edit.word = image + (site.call & ~DWORD{7});
                 std::memcpy(&edit.original, edit.word, 8);
                 edit.replacement = edit.original;
