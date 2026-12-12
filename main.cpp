@@ -300,7 +300,7 @@ namespace advanced
             initial.voice = field<std::uint8_t>(agent,0x768);
             std::memcpy(initial.figure,figure,sizeof(initial.figure));
             if (!readBodyRows(agent,initial.extras))
-                initial.extras = valuesFor(bodyKey(field<std::uint8_t>(agent,0x678)));
+                initial.extras = valuesFor(editorKey(agent));
         }
 
         void replaceLabel(unsigned char* destination,const wchar_t* label)
@@ -829,7 +829,7 @@ namespace advanced
             if (agent && result==0)
             {
                 const auto selected = creationKey(agent,selectedCreation(agent));
-                picker = {agent,bodyKey(field<std::uint8_t>(agent,0x678)),valuesFor(selected)};
+                picker = {agent,editorKey(agent),valuesFor(selected)};
             }
             reinterpret_cast<void (*)(void*,int)>(originalPresetResult)(context,result);
         }
@@ -845,6 +845,8 @@ namespace advanced
             if (!rows && cached) state.values = lastPreview.frame.values;
             const bool capture = rows || cached;
             if (known) state.key = bodyKey(actor);
+            auto profile = state.key;
+            profile.gender = field<std::uint8_t>(agent,AgentGender);
             RC::Output::send<RC::LogLevel::Normal>(
                 STR("[AdvancedCustomization] Body commit: actor {}, slot {}, partsOnly {}, rows {}, preview {}.\n"),
                 static_cast<int>(actor),state.key.slot+1,partsOnly,rows,cached);
@@ -854,7 +856,7 @@ namespace advanced
             committing = previous;
             // Persist on confirmation independently of whether a live actor
             // was regenerated synchronously by the native commit.
-            if (capture && state.key.valid() && bodyKey(actor)==state.key && bodyFiles.write(state.key,state.values))
+            if (capture && state.key.valid() && bodyKey(actor)==state.key && bodyFiles.write(profile,state.values))
                 RC::Output::send<RC::LogLevel::Normal>(STR("[AdvancedCustomization] Saved extra sliders: slot {}, actor {}.\n"),state.key.slot+1,actor);
             else if (capture)
                 RC::Output::send<RC::LogLevel::Warning>(STR("[AdvancedCustomization] Extra sliders not saved: slot {}, actor {}, figure applied {}.\n"),state.key.slot+1,actor,state.applied);
@@ -926,7 +928,8 @@ namespace advanced
             {
                 lastPreview = {};
                 const auto actor = field<std::uint8_t>(agent,0x678);
-                const auto key = bodyKey(actor);
+                const auto key = editorKey(agent);
+                bodyFiles.rememberOwner(key);
                 saved = picker.agent==agent && picker.profile==key ? picker.values : valuesFor(key);
                 picker = {};
                 RC::Output::send<RC::LogLevel::Normal>(
@@ -1117,7 +1120,7 @@ namespace advanced
             AdvancedCustomization()
             {
                 ModName = STR("AdvancedCustomization");
-                ModVersion = STR("0.8.5");
+                ModVersion = STR("0.8.6");
                 ModAuthors = STR("eluwave (original table)");
                 ModDescription = STR("Expanded body sliders and hidden face/hair parts in Fatal Bullet's native appearance menu.");
             }
@@ -1148,7 +1151,7 @@ namespace advanced
                 vanillaCreationSave = readVanillaSaveOption();
                 const bool creation = creationHooks.install(creationSites(&loadCreationBank, &saveCreationBank));
                 RC::Output::send<RC::LogLevel::Normal>(
-                    STR("[AdvancedCustomization] 0.8.5 ready. Native sliders and figure load: {}; native face/hair choices: {}; size slider: {}; extra sliders: {}; body files: {}; 20 Creation Data slots: {}; preset menu: {}.\n"),
+                    STR("[AdvancedCustomization] 0.8.6 ready. Native sliders and figure load: {}; native face/hair choices: {}; size slider: {}; extra sliders: {}; body files: {}; 20 Creation Data slots: {}; preset menu: {}.\n"),
                     sliders, parts, size, previewEnabled, persistenceEnabled, creation, menuEnabled);
             }
 

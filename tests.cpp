@@ -348,6 +348,18 @@ int wmain(int argc, wchar_t** argv)
         assert(bones.size()==5 && bones.contains("b_C_Breast") && bones.contains("b_L_Leg2")
                && bones.contains("b_R_Leg2") && bones.contains("b_L_Breast1") && bones.contains("b_R_Breast1"));
     }
+    const BodyKey female{1,1,-1,1}, male{1,1,-1,0};
+    files.rememberOwner(female);
+    files.rememberOwner(male); // returning from the editor must not reassign the legacy file
+    assert(files.read(female)==sample && files.read(male)==PreviewValues{});
+    PreviewValues other{};
+    other[Calf] = -1;
+    assert(files.write(male,other) && files.read({1,1})==other);
+    BodyFiles reopened{};
+    wcscpy_s(reopened.root,files.root);
+    assert(reopened.read(female)==sample && reopened.read(male)==other);
+    assert(reopened.write(female,{}) && reopened.read({1,1})==PreviewValues{});
+    assert(reopened.read(male)==other && reopened.read(female)==PreviewValues{});
     assert(files.path({1,1},file) && DeleteFileW(file));
     bodyFiles = {};
     assert(files.write({0,1},{}) && files.read({0,1})==PreviewValues{});

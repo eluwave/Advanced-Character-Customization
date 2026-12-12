@@ -11,7 +11,7 @@ namespace advanced
     {
         int slot{-1}, actor{}, preset{-1}, gender{-1};
         bool valid() const { return slot >= 0 && slot < 128 && (actor == 1 || actor == 2)
-            && ((preset == -1 && gender == -1) || (preset >= 0 && preset < 20 && (gender == 0 || gender == 1))); }
+            && ((preset == -1 && gender == -1) || (preset >= -1 && preset < 20 && (gender == 0 || gender == 1))); }
         bool operator==(const BodyKey&) const = default;
     };
 
@@ -39,6 +39,13 @@ namespace advanced
         return active >= 0 && active < count ? BodyKey{active,actor} : BodyKey{};
     }
 
+    inline BodyKey editorKey(void* agent)
+    {
+        auto key = bodyKey(field<std::uint8_t>(agent,0x678));
+        key.gender = field<std::uint8_t>(agent,0x769);
+        return key;
+    }
+
     struct BodyFiles
     {
         wchar_t root[MAX_PATH]{};
@@ -59,16 +66,32 @@ namespace advanced
             return swprintf_s(out,L"%ls\\Slot%02d-%ls.ini",root,key.slot+1,
                               key.actor==1 ? L"Player" : L"ArFA-sys") > 0;
         }
+        // Older files only had [Body]. Remember the saved avatar on first
+        // entry, not the cursor on a later Backspace. Never write on preview.
+        unsigned char legacyOwner[128][2]{};
+        void rememberOwner(BodyKey key)
+        {
+            if (!key.valid() || key.preset!=-1 || key.gender<0) return;
+            auto& owner = legacyOwner[key.slot][key.actor-1];
+            if (!owner) owner = static_cast<unsigned char>(key.gender+1);
+        }
         PreviewValues read(BodyKey key) const
         {
             PreviewValues result{};
             wchar_t file[MAX_PATH]{};
             if (!path(key,file) || GetFileAttributesW(file)==INVALID_FILE_ATTRIBUTES) return result;
+            const wchar_t* section = L"Body";
+            if (key.preset==-1 && key.gender>=0)
+            {
+                const int fallback = legacyOwner[key.slot][key.actor-1]-1;
+                const int owner = static_cast<int>(GetPrivateProfileIntW(L"Body",L"Gender",fallback,file));
+                if (owner!=key.gender) section = L"Alternate";
+            }
             for (int i=0; i<PreviewCount; ++i)
             {
                 wchar_t name[48]{};
                 swprintf_s(name,L"%hs",PreviewNames[i]);
-                const int v = static_cast<int>(GetPrivateProfileIntW(L"Body",name,0,file));
+                const int v = static_cast<int>(GetPrivateProfileIntW(section,name,0,file));
                 if (v >= -50 && v <= 50) result[i] = v/50.f;
             }
             return result;
@@ -80,13 +103,28 @@ namespace advanced
             swprintf_s(temp,L"%ls.tmp",file);
             char data[1024] = "[Body]\r\n";
             auto used = std::strlen(data);
-            for (int i=0; i<PreviewCount; ++i)
+            const auto append = [&](const PreviewValues& sliders)
             {
-                if (!std::isfinite(values[i])) return false;
-                const int v = static_cast<int>(std::round(std::clamp(values[i],-1.f,1.f)*50));
-                const int n = sprintf_s(data+used,sizeof(data)-used,"%s=%d\r\n",PreviewNames[i],v);
+                for (int i=0; i<PreviewCount; ++i)
+                {
+                    if (!std::isfinite(sliders[i])) return false;
+                    const int v = static_cast<int>(std::round(std::clamp(sliders[i],-1.f,1.f)*50));
+                    const int n = sprintf_s(data+used,sizeof(data)-used,"%s=%d\r\n",PreviewNames[i],v);
+                    if (n<0) return false;
+                    used += n;
+                }
+                return true;
+            };
+            if (!append(values)) return false;
+            // Keep [Body] compatible with gameplay, and swap the opposite
+            // model into [Alternate] in the same atomic file replacement.
+            if (key.preset==-1 && key.gender>=0)
+            {
+                const int n = sprintf_s(data+used,sizeof(data)-used,"Gender=%d\r\n[Alternate]\r\n",key.gender);
                 if (n<0) return false;
                 used += n;
+                key.gender ^= 1;
+                if (!append(read(key))) return false;
             }
             HANDLE h = CreateFileW(temp,GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
             if (h==INVALID_HANDLE_VALUE) return false;
@@ -292,8 +330,23 @@ namespace advanced
     // Apply to the private copy, not the editor source or shared settings.
     inline void* assignGender(void* component, void* copy, void* agent)
     {
-        if (agent)
-            restoreBody(copy,bodyKey(field<std::uint8_t>(agent,0x678)),BodyView::Gender);
+        if (agent && component && copy)
+        {
+            auto key = editorKey(agent);
+            bodyFiles.rememberOwner(key);
+            // The picker builds both models irrespective of the selected row.
+            auto* type = native<void* (*)()>(0x918410)();
+            for (int model=0; model<2; ++model)
+            {
+                auto* actor = field<void*>(agent,0x680+model*8);
+                if (!actor) continue;
+                auto find = field<void* (*)(void*,void*)>(field<void*>(actor,0),0x5e8);
+                if (find(actor,type)!=component) continue;
+                key.gender = model;
+                restoreBody(copy,key,BodyView::Gender);
+                break;
+            }
+        }
         return native<void* (*)(void*,void*)>(0x4581e0)(component,copy);
     }
 
