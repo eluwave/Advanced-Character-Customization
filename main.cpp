@@ -14,6 +14,8 @@
 #include <Unreal/Core/HAL/UnrealMemory.hpp>
 
 #include <Unreal/UObject.hpp>
+#include <Unreal/UObjectGlobals.hpp>
+#include "localization.hpp"
 
 namespace advanced
 {
@@ -34,24 +36,52 @@ namespace advanced
         constexpr DWORD FreeGameMemory = 0xfa44c0;
         bool vanillaCreationSave{};
 
-        bool readVanillaSaveOption()
+        Translations strings;
+        fs::path modFolder()
         {
             HMODULE module{};
             wchar_t path[MAX_PATH]{};
             if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                                    reinterpret_cast<LPCWSTR>(&readVanillaSaveOption), &module))
-                return false;
-            const auto length = GetModuleFileNameW(module, path, MAX_PATH);
-            if (!length || length >= MAX_PATH)
-                return false;
-            auto* file = std::wcsrchr(path, L'\\');
-            if (!file)
-                return false;
-            *file = 0;
-            auto* dlls = std::wcsrchr(path, L'\\');
-            if (!dlls || wcscpy_s(dlls + 1, MAX_PATH - (dlls + 1 - path), L"CreationData.ini"))
-                return false;
-            return GetPrivateProfileIntW(L"CreationData", L"VanillaSave", 0, path) != 0;
+                                    reinterpret_cast<LPCWSTR>(&modFolder), &module)) return {};
+            const auto length=GetModuleFileNameW(module,path,MAX_PATH);
+            if (!length || length>=MAX_PATH) return {};
+            return fs::path(path).parent_path().parent_path();
+        }
+
+        bool readVanillaSaveOption()
+        {
+            const auto folder=modFolder();
+            return !folder.empty() && GetPrivateProfileIntW(L"CreationData",L"VanillaSave",0,
+                (folder/L"CreationData.ini").c_str())!=0;
+        }
+
+        // Query the engine on the game thread, not the Windows display locale.
+        void refreshLanguage()
+        {
+            using namespace RC::Unreal;
+            static UObject* library{};
+            if (!library) library=UObjectGlobals::StaticFindObject<UObject*>(nullptr,nullptr,
+                STR("/Script/Engine.Default__KismetInternationalizationLibrary"));
+            std::wstring tag=L"en";
+            if (library)
+            {
+                auto* fn=library->GetFunctionByNameInChain(STR("GetCurrentLanguage"));
+                if (!fn) fn=library->GetFunctionByNameInChain(STR("GetCurrentCulture"));
+                if (fn)
+                {
+                    struct { wchar_t* data; int count,capacity; } value{};
+                    library->ProcessEvent(fn,&value);
+                    if (value.data && value.count>1 && value.count<=value.capacity && value.count<=64)
+                        tag.assign(value.data,value.count-1);
+                    if (value.data) native<void (*)(void*)>(FreeGameMemory)(value.data);
+                }
+            }
+            if (strings.language==Translations::resolve(tag)) return;
+            const auto folder=modFolder();
+            if (folder.empty()) return;
+            strings.load(folder/L"Localization",tag);
+            RC::Output::send<RC::LogLevel::Normal>(STR("[AdvancedCustomization] Language: {} -> {}, {} translated labels.\n"),
+                tag.c_str(),strings.language.c_str(),strings.entries.size());
         }
         constexpr std::size_t AgentParts = 0x6a8;
         constexpr std::size_t AgentGender = 0x769;
@@ -114,6 +144,7 @@ namespace advanced
         {
             try
             {
+                refreshLanguage();
                 addNativeParts(agent);
             }
             catch (...)
@@ -185,7 +216,7 @@ namespace advanced
             if (footer!=Footer::None && backSymbol && key &&
                 !std::memcmp(key,&backSymbol,sizeof(backSymbol)))
             {
-                const wchar_t* label = footer==Footer::Gender ? L"Exit" : L"Select Character Gender";
+                const auto* label = strings.get(footer==Footer::Gender ? L"Exit" : L"Select Character Gender");
                 const int n = static_cast<int>(std::wcslen(label))+1;
                 const StringView text{label,n,n};
                 return native<void* (*)(void*,const StringView*)>(MakeLiteralText)(output,&text);
@@ -197,6 +228,7 @@ namespace advanced
         {
             if (!backSymbol) backSymbol = gameName("SYS_ButtonNavi_0094",1);
             const int mode = field<int>(agent,0x3c0);
+            if (mode==1) refreshLanguage();
             if (footer==Footer::Naming && mode==3)
             {
                 // Use the name-entry footer without changing the agent's real state.
@@ -222,6 +254,7 @@ namespace advanced
                 field<int>(agent,0x3c8) = -1;
                 state = 5;
             }
+            genderBack.syncCancel(agent,state);
             reinterpret_cast<void (*)(void*,float)>(originalGenderTick)(agent,delta);
         }
 
@@ -317,7 +350,7 @@ namespace advanced
         {
             const auto name = presetName(creationKey(agent,id));
             if (name[0]) swprintf_s(title,L"%d: %ls",id+1,name.data());
-            else swprintf_s(title,L"Creation Data %d",id+1);
+            else wcscpy_s(title,strings.number(L"Creation Data {0}",std::to_wstring(id+1)).c_str());
         }
 
         void fillSaveList(void* agent)
@@ -470,7 +503,7 @@ namespace advanced
             native<Bind>(0x3cd9e0)(static_cast<unsigned char*>(widget)+0x590,handle,&agent);
             native<Bind>(0x3ce700)(static_cast<unsigned char*>(widget)+0x600,handle,&agent);
             wchar_t caption[64]{};
-            swprintf_s(caption,L"Creation Data %d",naming.key.preset+1);
+            wcscpy_s(caption,strings.number(L"Creation Data {0}",std::to_wstring(naming.key.preset+1)).c_str());
             setInputText(widget,0x3f62f0,caption);
             setInputText(widget,0x3f6810,presetName(naming.key).data());
             native<void (*)(void*)>(0x3f8760)(widget);
@@ -1017,12 +1050,12 @@ namespace advanced
                 if (inlinePresets)
                 {
                     const auto& choice = list.rows[i];
-                    if (choice.index<0) wcscpy_s(title,L"Current");
+                    if (choice.index<0) wcscpy_s(title,strings.get(L"Current"));
                     else presetTitle(agent,choice.id,title);
                     field<std::uint8_t>(item,0x48) = 0;
                     field<float>(item,0x3c) = static_cast<float>(choice.index);
                 }
-                const wchar_t* label = inlinePresets ? title : index < 0 ? L"Character Size" : PreviewLabels[index];
+                const wchar_t* label = inlinePresets ? title : strings.get(index < 0 ? L"Character Size" : PreviewLabels[index]);
                 replaceLabel(item+DisplayName,label);
             }
         }
@@ -1042,7 +1075,9 @@ namespace advanced
                                                     buffer, static_cast<int>(std::size(buffer)));
                     if (length)
                     {
-                        const StringView text{buffer, length, length};
+                        const auto translated=strings.part(buffer);
+                        length=static_cast<int>(translated.size())+1;
+                        const StringView text{translated.c_str(), length, length};
                         return native<void* (*)(void*, const StringView*)>(MakeLiteralText)(output, &text);
                     }
                 }
@@ -1120,7 +1155,7 @@ namespace advanced
             AdvancedCustomization()
             {
                 ModName = STR("AdvancedCustomization");
-                ModVersion = STR("0.8.6");
+                ModVersion = STR("0.9.0");
                 ModAuthors = STR("eluwave (original table)");
                 ModDescription = STR("Expanded body sliders and hidden face/hair parts in Fatal Bullet's native appearance menu.");
             }
@@ -1151,7 +1186,7 @@ namespace advanced
                 vanillaCreationSave = readVanillaSaveOption();
                 const bool creation = creationHooks.install(creationSites(&loadCreationBank, &saveCreationBank));
                 RC::Output::send<RC::LogLevel::Normal>(
-                    STR("[AdvancedCustomization] 0.8.6 ready. Native sliders and figure load: {}; native face/hair choices: {}; size slider: {}; extra sliders: {}; body files: {}; 20 Creation Data slots: {}; preset menu: {}.\n"),
+                    STR("[AdvancedCustomization] 0.9.0 ready. Native sliders and figure load: {}; native face/hair choices: {}; size slider: {}; extra sliders: {}; body files: {}; 20 Creation Data slots: {}; preset menu: {}.\n"),
                     sliders, parts, size, previewEnabled, persistenceEnabled, creation, menuEnabled);
             }
 

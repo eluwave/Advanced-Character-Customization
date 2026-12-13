@@ -112,6 +112,9 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'BUILD.md') -Destination $packag
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'CreationData.ini') -Destination $package
 Copy-Item -LiteralPath (Join-Path $imgui 'LICENSE.txt') -Destination (Join-Path $package 'ImGui-LICENSE.txt')
 Copy-Item -LiteralPath (Join-Path $source 'LICENSE') -Destination (Join-Path $package 'UE4SS-LICENSE.txt')
-$zip = Join-Path $dist 'AdvancedCustomization-0.8.6.zip'
+$localeDir = Join-Path $package 'Localization'
+New-Item -ItemType Directory -Force $localeDir | Out-Null
+Copy-Item -Path (Join-Path $PSScriptRoot 'Localization/*.ini') -Destination $localeDir -Force
+$zip = Join-Path $dist 'AdvancedCustomization-0.9.0.zip'
 Compress-Archive -Path $package -DestinationPath $zip -Force
 Write-Output $zip

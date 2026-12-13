@@ -198,6 +198,27 @@ namespace advanced
     struct GenderBack
     {
         bool held{};
+        void* owner{};
+        std::uint8_t previous{};
+
+        // Both gender widget cancel delegates check AllowCancel at 0x8a7.
+        // Leave the actual binding and input dispatch to the game. Restore
+        // before closing, as the same agent is reused by other menus.
+        void syncCancel(void* agent,int state)
+        {
+            auto& flag = field<std::uint8_t>(agent,0x8a7);
+            if (state>=0 && state<=2)
+            {
+                if (owner!=agent || state==0) previous = flag;
+                owner = agent;
+                flag = 1;
+            }
+            else if (owner==agent)
+            {
+                flag = previous;
+                owner = nullptr;
+            }
+        }
         bool pressed(int state,bool down,bool focused)
         {
             const bool exit = focused && state==2 && down && !held;

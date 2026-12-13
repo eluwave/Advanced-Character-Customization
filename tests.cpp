@@ -3,6 +3,7 @@
 
 #include "native.hpp"
 #include "parts.hpp"
+#include "localization.hpp"
 #include "size_slider.hpp"
 #include "body_files.hpp"
 #include "gender_hooks.hpp"
@@ -24,6 +25,45 @@ static void checkGameImage(const wchar_t* path)
     assert(mapping);
     image = static_cast<unsigned char*>(MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0));
     assert(image && NativeHooks::supportsExecutable());
+
+    // Exercise both native gender cancel delegates in the private Steam
+    // image. These leaf functions only access the supplied fake agent.
+    {
+        alignas(8) unsigned char agent[0x900]{};
+        void* delegate[]{nullptr,agent};
+        auto& state = field<int>(agent,0x3c4);
+        auto& result = field<int>(agent,0x3c8);
+        auto& flag = field<std::uint8_t>(agent,0x8a7);
+        GenderBack gate{};
+        auto cancel = native<void (*)(void*)>(0x3e3f50);
+        auto handled = native<bool (*)(void*)>(0x3e4430);
+        state = 2;
+        cancel(delegate);
+        assert(state==2 && result==0);
+        for (int path=0; path<2; ++path)
+        {
+            state = result = 0;
+            gate.syncCancel(agent,state);
+            cancel(delegate);
+            assert(state==0);
+            state = 2;
+            gate.syncCancel(agent,state);
+            if (path) assert(handled(delegate));
+            else cancel(delegate);
+            assert(state==5 && result==-1);
+            gate.syncCancel(agent,state);
+            assert(flag==0);
+        }
+        for (int initial=0; initial<2; ++initial)
+        {
+            flag = static_cast<std::uint8_t>(initial);
+            gate.syncCancel(agent,0);
+            gate.syncCancel(agent,1);
+            gate.syncCancel(agent,2);
+            gate.syncCancel(agent,3); // confirmed rather than cancelled
+            assert(flag==initial);
+        }
+    }
 
     constexpr DWORD callSites[]{0x3fa222, 0x3fa253, 0x6253793, 0x453bf0, 0x3f8600, 0x3fb0da,
                                 0x3fa310, 0x3fa1fb, 0x6253762, 0x62537d8};
@@ -477,6 +517,33 @@ int wmain(int argc, wchar_t** argv)
     assert(std::ranges::none_of(appended.first(appended.size() - 2), [](PartId id) { return id.type == 0; }));
     for (std::size_t i = 0; i < appended.size(); ++i)
         assert(std::ranges::find(appended.first(i), appended[i]) == appended.first(i).end());
+    Translations loc;
+    const auto folder=fs::path(__FILE__).parent_path()/L"Localization";
+    loc.load(folder,L"en-US");
+    const auto english=loc.entries;
+    assert(english.size()==76);
+    for (auto tag:{L"en",L"fr-FR",L"it",L"de",L"es-ES",L"pt_BR",L"ru",L"ja",L"ko",L"zh-CN",L"zh_TW"})
+    {
+        loc.load(folder,tag);
+        assert(loc.entries.size()==english.size());
+        for (auto& [key,value]:english) assert(loc.entries.contains(key));
+        for (auto label:PreviewLabels) assert(loc.entries.contains(label));
+        for (auto bank:{std::span<const Part>(face_type),std::span<const Part>(hair_type)})
+            for (const auto& item:bank) for (auto name:item.label)
+            {
+                wchar_t label[256]{};
+                assert(MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,name,-1,label,256));
+                const auto result=loc.part(label);
+                assert(!result.empty() && result.find(L"{0}")==result.npos);
+                if (loc.language==L"en") assert(result==label);
+                else assert(result!=label);
+            }
+        assert(loc.number(L"Creation Data {0}",L"20").find(L"20")!=std::wstring::npos);
+    }
+    assert(loc.language==L"zh-Hant" && loc.resolve(L"zh-Hans-CN")==L"zh-Hans");
+    assert(loc.resolve(L"unknown")==L"en" && loc.resolve(L"pt")==L"pt-BR");
+    loc.load(folder/L"missing",L"ru");
+    assert(loc.part(L"NPC Hair 6")==L"NPC Hair 6" && loc.entries.empty());
     if (argc == 2)
         checkGameImage(argv[1]);
 }
