@@ -9,7 +9,7 @@ More room to customize in **SAO: Fatal Bullet**: wider body sliders (**−50 to 
 
 **Languages:** The mod follows the game interface language: English, French, German, Italian, Spanish, Brazilian Portuguese, Russian, Japanese, Korean, Simplified Chinese or Traditional Chinese. Edit the UTF-8 files in `Localization/` to adjust wording. Keep the keys and numbered placeholders (`{0}`) intact, then restart the game. Missing labels fall back to English. When updating, copy both `dlls/main.dll` and `Localization/`.
 
-**Install:** Back up your save and exit the game. Grab the ZIP from [Releases](https://github.com/eluwave/Advanced-Character-Customization/releases) and drop `AdvancedCustomization/` into `SAOFB/Binaries/Win64/ue4ss/Mods/`. Requires Steam **1.9.0** and Fatal Bullet UE4SS `17e30d5c`.
+**Install:** Back up your save and exit the game. Drop `AdvancedCustomization/` into `SAOFB/Binaries/Win64/ue4ss/Mods/`. Requires Steam **1.9.0** and Fatal Bullet UE4SS `17e30d5c`.
 
 Already using [Easy Gender and Name Change](https://github.com/eluwave/Easy-Gender-and-Name-Change)? Disable it first. Its features are now included here.
 
